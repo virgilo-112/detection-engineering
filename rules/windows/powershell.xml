@@ -1,0 +1,19 @@
+<group name="windows,powershell,">
+
+  <rule id="100100" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine"
+           type="pcre2">(?i)EncodedCommand</field>
+
+    <description>
+      PowerShell execution with an encoded command
+    </description>
+
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+
+    <group>attack.execution,</group>
+  </rule>
+
+</group>
