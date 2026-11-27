@@ -1,0 +1,12 @@
+
+services:
+  wazuh-staging:
+    image: wazuh/wazuh-manager:4.14.9
+    container_name: wazuh-staging
+    hostname: wazuh-staging
+    restart: unless-stopped
+    volumes:
+      - ../rules:/opt/wazuh-candidate/rules:ro
+      - ../decoders:/opt/wazuh-candidate/decoders:ro
+    ports:
+      - "55001:55000"

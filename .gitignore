@@ -1,0 +1,4 @@
+# Wazuh staging runtime
+staging/etc/
+staging/logs/
+staging/queue/
