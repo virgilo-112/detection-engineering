@@ -1,4 +1,3 @@
-
 name: Wazuh Detection CI
 
 on:
@@ -14,7 +13,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate Detection Rules
+    name: Static Validation
     runs-on: ubuntu-latest
 
     steps:
@@ -26,6 +25,47 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate XML
+      - name: Validate XML and rule IDs
+        run: python scripts/validate_xml.py
+
+  integration:
+    name: Wazuh Integration Tests
+    runs-on: ubuntu-latest
+    needs: validate
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start Wazuh staging
+        run: docker compose -f staging/compose.yaml up -d
+
+      - name: Wait for Wazuh Manager
         run: |
-          python scripts/validate_xml.py
+          for i in {1..30}; do
+            STATUS=$(docker exec wazuh-staging \
+              /var/ossec/bin/wazuh-control status 2>/dev/null || true)
+
+            if grep -q "wazuh-analysisd is running" <<< "$STATUS" &&
+               grep -q "wazuh-apid is running" <<< "$STATUS"; then
+              echo "Wazuh Manager is ready"
+              exit 0
+            fi
+
+            sleep 5
+          done
+
+          echo "Wazuh Manager failed to become ready"
+          docker logs wazuh-staging
+          exit 1
+
+      - name: Run detection tests
+        run: ./staging/scripts/test-rules.sh
+
+      - name: Show Wazuh logs on failure
+        if: failure()
+        run: docker logs wazuh-staging
+
+      - name: Stop Wazuh staging
+        if: always()
+        run: docker compose -f staging/compose.yaml down

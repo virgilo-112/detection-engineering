@@ -26,7 +26,25 @@ echo "==> Restarting staging manager"
 
 docker exec "$CONTAINER" /var/ossec/bin/wazuh-control restart
 
-sleep 5
+echo "==> Waiting for Wazuh analysis engine"
+
+for i in {1..30}; do
+    STATUS=$(docker exec "$CONTAINER" \
+        /var/ossec/bin/wazuh-control status 2>/dev/null || true)
+
+    if grep -q "wazuh-analysisd is running" <<< "$STATUS"; then
+        echo "Wazuh analysis engine is ready"
+        break
+    fi
+
+    if [ "$i" -eq 30 ]; then
+        echo "[FAIL] Wazuh analysis engine failed to start"
+        docker logs "$CONTAINER"
+        exit 1
+    fi
+
+    sleep 5
+done
 
 echo "==> Preparing EventChannel-compatible Logtest"
 
@@ -34,10 +52,15 @@ docker exec "$CONTAINER" cp "$BASE_RULE" "$BACKUP_RULE"
 
 restore_rules() {
     echo "==> Restoring original Wazuh base rules"
-    docker exec "$CONTAINER" cp "$BACKUP_RULE" "$BASE_RULE"
-    docker exec "$CONTAINER" rm -f "$BACKUP_RULE"
-}
 
+    if docker exec "$CONTAINER" test -f "$BACKUP_RULE"; then
+        docker exec "$CONTAINER" cp "$BACKUP_RULE" "$BASE_RULE"
+        docker exec "$CONTAINER" rm -f "$BACKUP_RULE"
+    else
+        echo "[ERROR] Backup not found; cannot restore base rules"
+        return 1
+    fi
+}
 trap restore_rules EXIT
 
 docker exec "$CONTAINER" sh -c \
