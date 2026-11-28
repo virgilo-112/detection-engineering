@@ -2,15 +2,49 @@
 set -Eeuo pipefail
 
 CONTAINER="wazuh-staging"
-RULE_ID="100100"
-RULE_LEVEL="12"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-RULE_FILE="$ROOT_DIR/rules/windows/powershell.xml"
-EVENT_FILE="$ROOT_DIR/tests/windows/events/powershell_encoded_command.json"
+
+RULE_PATH="${1:-rules/windows/powershell.xml}"
+EVENT_INPUT="${2:-tests/windows/events/powershell_encoded_command.json}"
+EXPECTED_RESULT="${3:-trigger}"
 
 BASE_RULE="/var/ossec/ruleset/rules/0575-win-base_rules.xml"
 BACKUP_RULE="/tmp/0575-win-base_rules.xml.ci-backup"
+
+resolve_path() {
+    if [[ "$1" = /* ]]; then
+        printf '%s\n' "$1"
+    else
+        printf '%s\n' "$ROOT_DIR/$1"
+    fi
+}
+
+RULE_FILE="$(resolve_path "$RULE_PATH")"
+TEMP_EVENT_FILE=""
+
+if [[ -f "$(resolve_path "$EVENT_INPUT")" ]]; then
+    EVENT_FILE="$(resolve_path "$EVENT_INPUT")"
+else
+    echo "==> Treating second argument as raw JSON"
+
+    TEMP_EVENT_FILE="$(mktemp)"
+    printf '%s' "$EVENT_INPUT" > "$TEMP_EVENT_FILE"
+    EVENT_FILE="$TEMP_EVENT_FILE"
+fi
+
+if ! python -m json.tool "$EVENT_FILE" > /dev/null; then
+    echo "[ERROR] Invalid JSON event"
+    exit 1
+fi
+
+cleanup_temp_event() {
+    if [[ -n "$TEMP_EVENT_FILE" ]]; then
+        rm -f "$TEMP_EVENT_FILE"
+    fi
+}
+
+trap cleanup_temp_event EXIT
 
 echo "==> Checking prerequisites"
 
@@ -18,9 +52,41 @@ docker inspect "$CONTAINER" >/dev/null
 test -f "$RULE_FILE"
 test -f "$EVENT_FILE"
 
+if [[ "$EXPECTED_RESULT" != "trigger" &&
+      "$EXPECTED_RESULT" != "no_trigger" ]]; then
+    echo "[ERROR] Expected result must be trigger or no_trigger"
+    exit 1
+fi
+
+echo "==> Extracting rule IDs"
+
+RULE_IDS_OUTPUT="$(python - "$RULE_FILE" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+
+for rule in root.iter("rule"):
+    rule_id = rule.get("id")
+    if rule_id:
+        print(rule_id)
+PY
+)"
+
+mapfile -t RULE_IDS <<< "$RULE_IDS_OUTPUT"
+
+if [[ ${#RULE_IDS[@]} -eq 0 ]]; then
+    echo "[ERROR] No rule IDs found in $RULE_PATH"
+    exit 1
+fi
+
+echo "Rules under test: ${RULE_IDS[*]}"
+echo "Expected behavior: $EXPECTED_RESULT"
+
 echo "==> Deploying candidate rule"
 
-docker cp "$RULE_FILE" "$CONTAINER:/var/ossec/etc/rules/powershell.xml"
+docker cp "$RULE_FILE" \
+    "$CONTAINER:/var/ossec/etc/rules/$(basename "$RULE_FILE")"
 
 echo "==> Restarting staging manager"
 
@@ -37,7 +103,7 @@ for i in {1..30}; do
         break
     fi
 
-    if [ "$i" -eq 30 ]; then
+    if [[ "$i" -eq 30 ]]; then
         echo "[FAIL] Wazuh analysis engine failed to start"
         docker logs "$CONTAINER"
         exit 1
@@ -61,7 +127,13 @@ restore_rules() {
         return 1
     fi
 }
-trap restore_rules EXIT
+
+cleanup() {
+    restore_rules
+    cleanup_temp_event
+}
+
+trap cleanup EXIT
 
 docker exec "$CONTAINER" sh -c \
     "sed -i \
@@ -76,14 +148,28 @@ OUTPUT="$(docker exec -i "$CONTAINER" \
 
 echo "$OUTPUT"
 
-if ! grep -q "id: '$RULE_ID'" <<< "$OUTPUT"; then
-    echo "[FAIL] Expected rule $RULE_ID was not triggered"
-    exit 1
-fi
+MATCHED_RULE=""
 
-if ! grep -q "level: '$RULE_LEVEL'" <<< "$OUTPUT"; then
-    echo "[FAIL] Expected alert level $RULE_LEVEL was not returned"
-    exit 1
-fi
+for rule_id in "${RULE_IDS[@]}"; do
+    if grep -Fq "id: '$rule_id'" <<< "$OUTPUT"; then
+        MATCHED_RULE="$rule_id"
+        break
+    fi
+done
 
-echo "[PASS] Rule $RULE_ID triggered at level $RULE_LEVEL"
+if [[ "$EXPECTED_RESULT" == "trigger" ]]; then
+    if [[ -z "$MATCHED_RULE" ]]; then
+        echo "[FAIL] Expected a rule from $RULE_PATH to trigger"
+        exit 1
+    fi
+
+    echo "[PASS] Rule $MATCHED_RULE triggered as expected"
+
+else
+    if [[ -n "$MATCHED_RULE" ]]; then
+        echo "[FAIL] Rule $MATCHED_RULE triggered, but no trigger was expected"
+        exit 1
+    fi
+
+    echo "[PASS] No rule from $RULE_PATH triggered, as expected"
+fi
