@@ -3,24 +3,11 @@ name: Manual Detection Test
 on:
   workflow_dispatch:
     inputs:
-      rule_path:
-        description: "Path to the detection rule XML file"
+      manifest_path:
+        description: "Path to the detection test suite manifest"
         required: true
         type: string
-        default: "rules/windows/powershell.xml"
-
-      event_json:
-        description: "Raw JSON event to test"
-        required: true
-        type: string
-
-      expected_result:
-        description: "Should the selected rule trigger?"
-        required: true
-        type: choice
-        options:
-          - trigger
-          - no_trigger
+        default: "tests/windows/powershell_encoded_command/test.json"
 
 permissions:
   contents: read
@@ -29,88 +16,46 @@ jobs:
   detection-test:
     name: Manual Wazuh Detection Test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate inputs
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate manifest path
         env:
-          RULE_PATH: ${{ inputs.rule_path }}
-          EXPECTED_RESULT: ${{ inputs.expected_result }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
         run: |
           set -euo pipefail
 
-          case "$RULE_PATH" in
-            rules/*.xml) ;;
+          TESTS_REALPATH="$(realpath tests)"
+          MANIFEST_REALPATH="$(realpath "$MANIFEST_PATH")"
+
+          case "$MANIFEST_REALPATH" in
+            "$TESTS_REALPATH"/*) ;;
             *)
-              echo "::error::Rule path must point to an XML file inside rules/"
+              echo "::error::Manifest must be inside tests/"
               exit 1
               ;;
           esac
 
-          RULE_REALPATH="$(realpath "$RULE_PATH")"
-          RULES_REALPATH="$(realpath rules)"
-
-          case "$RULE_REALPATH" in
-            "$RULES_REALPATH"/*) ;;
-            *)
-              echo "::error::Rule path resolves outside rules/"
-              exit 1
-              ;;
-          esac
-
-          test -f "$RULE_REALPATH"
-
-          if [[ "$EXPECTED_RESULT" != "trigger" &&
-                "$EXPECTED_RESULT" != "no_trigger" ]]; then
-            echo "::error::Invalid expected result"
+          if [[ "$(basename "$MANIFEST_REALPATH")" != "test.json" ]]; then
+            echo "::error::Manifest filename must be test.json"
             exit 1
           fi
 
-          echo "Rule: $RULE_PATH"
-          echo "Expected result: $EXPECTED_RESULT"
+          test -f "$MANIFEST_REALPATH"
 
-      - name: Start Wazuh staging
-        run: docker compose -f staging/compose.yaml up -d
+          echo "Selected manifest: $MANIFEST_REALPATH"
 
-      - name: Wait for Wazuh Manager
-        run: |
-          set -euo pipefail
-
-          for i in {1..30}; do
-            STATUS=$(docker exec wazuh-staging \
-              /var/ossec/bin/wazuh-control status 2>/dev/null || true)
-
-            if grep -q "wazuh-analysisd is running" <<< "$STATUS" &&
-               grep -q "wazuh-apid is running" <<< "$STATUS"; then
-              echo "Wazuh Manager is ready"
-              exit 0
-            fi
-
-            sleep 5
-          done
-
-          echo "::error::Wazuh Manager failed to become ready"
-          docker logs wazuh-staging
-          exit 1
-
-      - name: Run detection test
+      - name: Run selected detection suite
         env:
-          RULE_PATH: ${{ inputs.rule_path }}
-          EVENT_JSON: ${{ inputs.event_json }}
-          EXPECTED_RESULT: ${{ inputs.expected_result }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
         run: |
-          ./staging/scripts/test-rules.sh \
-            "$RULE_PATH" \
-            "$EVENT_JSON" \
-            "$EXPECTED_RESULT"
-
-      - name: Show Wazuh logs on failure
-        if: failure()
-        run: docker logs wazuh-staging
-
-      - name: Stop Wazuh staging
-        if: always()
-        run: docker compose -f staging/compose.yaml down
+          python -u scripts/run_test_suites.py \
+            --manifest "$MANIFEST_PATH"

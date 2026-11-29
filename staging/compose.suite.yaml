@@ -1,0 +1,7 @@
+services:
+  wazuh-staging:
+    image: wazuh/wazuh-manager:4.14.9
+    hostname: wazuh-staging
+    volumes:
+      - ../rules:/opt/wazuh-candidate/rules:ro
+      - ../decoders:/opt/wazuh-candidate/decoders:ro

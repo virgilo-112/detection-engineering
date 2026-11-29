@@ -32,40 +32,16 @@ jobs:
     name: Wazuh Integration Tests
     runs-on: ubuntu-latest
     needs: validate
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Start Wazuh staging
-        run: docker compose -f staging/compose.yaml up -d
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-      - name: Wait for Wazuh Manager
-        run: |
-          for i in {1..30}; do
-            STATUS=$(docker exec wazuh-staging \
-              /var/ossec/bin/wazuh-control status 2>/dev/null || true)
-
-            if grep -q "wazuh-analysisd is running" <<< "$STATUS" &&
-               grep -q "wazuh-apid is running" <<< "$STATUS"; then
-              echo "Wazuh Manager is ready"
-              exit 0
-            fi
-
-            sleep 5
-          done
-
-          echo "Wazuh Manager failed to become ready"
-          docker logs wazuh-staging
-          exit 1
-
-      - name: Run detection tests
-        run: ./staging/scripts/test-rules.sh
-
-      - name: Show Wazuh logs on failure
-        if: failure()
-        run: docker logs wazuh-staging
-
-      - name: Stop Wazuh staging
-        if: always()
-        run: docker compose -f staging/compose.yaml down
+      - name: Run detection test suites
+        run: python -u scripts/run_test_suites.py

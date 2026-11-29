@@ -2,3 +2,7 @@
 staging/etc/
 staging/logs/
 staging/queue/
+
+# Python
+__pycache__/
+*.py[cod]

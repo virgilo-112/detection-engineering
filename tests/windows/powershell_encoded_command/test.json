@@ -1,0 +1,16 @@
+{
+  "rule": "rules/windows/powershell.xml",
+  "logtest_compatibility": "windows_eventchannel_json",
+  "tests": [
+    {
+      "name": "Encoded PowerShell commands",
+      "event_file": "trigger.json",
+      "expected": "trigger"
+    },
+    {
+      "name": "Normal PowerShell execution",
+      "event_file": "no_trigger.json",
+      "expected": "no_trigger"
+    }
+  ]
+}
