@@ -158,10 +158,9 @@ A separate GitHub Actions workflow allows a specific detection suite to be execu
 This is useful when validating a detection without running the entire test collection.
 
 ## Writing detection tests
+### Example : Powershell encoded command
 
 Each detection test suite is self-contained and has its own manifest and event fixtures.
-
-For example:
 
 ```text
 tests/
@@ -172,10 +171,7 @@ tests/
         └── no_trigger.json
 ```
 
-### Example : Powershell encoded command
-
-
-Manifest used :
+Manifest used (test.json) :
 
 ```json
 {
@@ -194,6 +190,29 @@ Manifest used :
     }
   ]
 }
+```
+XML rule file :
+
+```xml
+<group name="windows,powershell,">
+
+  <rule id="100100" level="12">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.commandLine"
+           type="pcre2">(?i)EncodedCommand</field>
+
+    <description>
+      PowerShell execution with an encoded command
+    </description>
+
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+
+    <group>attack.execution,</group>
+  </rule>
+
+</group>
 ```
 
 Trigger log test :
@@ -377,7 +396,7 @@ Each suite should include both positive and negative test cases whenever applica
 ### Windows
 
 | Detection | Technique |
-|---|---|---|
+|---|---|
 | PowerShell encoded command | MITRE ATT&CK T1059.001 |
 
 
