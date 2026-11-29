@@ -375,7 +375,7 @@ Total: 2 | Passed: 2 | Failed: 0
 ```
 
 
-Supported compatibility modes:
+### Supported compatibility modes:
 
 | Mode | Purpose |
 |---|---|
