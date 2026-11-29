@@ -35,7 +35,6 @@ The project separates detection development, automated testing, and production d
                 |                   |
           XML validation       Docker Compose
           Unique rule IDs      Isolated Wazuh
-                               Manager per suite
                                     |
                               Candidate rules
                               Event fixtures
@@ -76,6 +75,7 @@ The local persistent staging environment is independent of CI and production.
 │
 ├── rules/
 │   ├── windows/
+│   │   ├── powershell_encoded_command.xml
 │   ├── linux/
 │   └── network/
 │
@@ -100,9 +100,7 @@ The local persistent staging environment is independent of CI and production.
 │   └── scripts/
 │       ├── prepare-suite.sh
 │       └── test-event.sh
-│
-├── .gitignore
-└── README.md
+
 ```
 
 ## CI pipeline
@@ -174,70 +172,80 @@ tests/
         └── no_trigger.json
 ```
 
-### Suite manifest
+### Example : Powershell encoded command
 
-The `test.json` manifest defines the candidate rule, compatibility mode, and expected behavior of each test case. virgilo@archy ~/..../detection-engineering  main  bash -n staging/scripts/prepare-suite.sh staging/scripts/test-event.sh &&
-python -m py_compile scripts/validate_xml.py scripts/run_test_suites.py &&
-python scripts/validate_xml.py &&
-git diff --check &&
-python -u scripts/run_test_suites.py --manifest tests/windows/powershell_encoded_command/test.json
-XML validation successful: 1 files checked.
-Unique rule IDs: 1
 
+Manifest used :
+
+```json
+{
+  "rule": "rules/windows/powershell.xml",
+  "logtest_compatibility": "windows_eventchannel_json",
+  "tests": [
+    {
+      "name": "Encoded PowerShell commands",
+      "event_file": "trigger.json",
+      "expected": "trigger"
+    },
+    {
+      "name": "Normal PowerShell execution",
+      "event_file": "no_trigger.json",
+      "expected": "no_trigger"
+    }
+  ]
+}
+```
+
+Trigger log test :
+
+```json
+[
+  {
+    "win": {
+      "system": {
+        "providerName": "Microsoft-Windows-Sysmon",
+        "eventID": "1",
+        "channel": "Microsoft-Windows-Sysmon/Operational",
+        "severityValue": "INFORMATION"
+      },
+      "eventdata": {
+        "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "commandLine": "powershell.exe -NoProfile -EncodedCommand SQBFAFgA",
+        "user": "DESKTOP\\test"
+      }
+    }
+  }
+]
+```
+
+No_trigger log test :
+
+```json
+[
+  {
+    "win": {
+      "system": {
+        "providerName": "Microsoft-Windows-Sysmon",
+        "eventID": "1",
+        "channel": "Microsoft-Windows-Sysmon/Operational",
+        "severityValue": "INFORMATION"
+      },
+      "eventdata": {
+        "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "commandLine": "powershell.exe -NoProfile -Command Get-Process"
+      }
+    }
+  }
+]
+```
+
+Output:
+
+```
 ============================================================
 Test suite: tests/windows/powershell_encoded_command/test.json
 ============================================================
-==> Starting isolated suite Manager
-[+] up 2/2
- ✔ Network wazuh-suite-tests-windows-powershell-encoded-command-2b5191c7_default           Created                    0.0s
- ✔ Container wazuh-suite-tests-windows-powershell-encoded-command-2b5191c7-wazuh-staging-1 Started                    0.1s
-==> Waiting for initial Wazuh Manager startup
-Wazuh analysis engine is ready
-==> Checking prerequisites
-==> Windows EventChannel JSON compatibility selected
-==> Deploying candidate rule
-Successfully copied 399B (transferred 2.05kB) to 08d42818e77debfe788e3c60932df46ef70aceb26aa52ecabf28734f295562a5:/var/ossec/etc/rules/powershell.xml
-==> Restarting staging Manager
-2026/11/29 07:02:58 wazuh-modulesd:router: INFO: Loaded router module.
-2026/11/29 07:02:58 wazuh-modulesd:content_manager: INFO: Loaded content_manager module.
-2026/11/29 07:02:58 wazuh-modulesd:inventory-harvester: INFO: Loaded Inventory harvester module.
-wazuh-clusterd not running...
-Killing wazuh-modulesd...
-Killing wazuh-monitord...
-Killing wazuh-logcollector...
-Killing wazuh-remoted...
-Killing wazuh-syscheckd...
-Killing wazuh-analysisd...
-wazuh-maild not running...
-Killing wazuh-execd...
-Killing wazuh-db...
-Killing wazuh-authd...
-wazuh-agentlessd not running...
-wazuh-integratord not running...
-wazuh-csyslogd not running...
-Killing wazuh-apid...
-Wazuh v4.14.9 Stopped
-Starting Wazuh v4.14.9...
-Started wazuh-apid...
-Started wazuh-csyslogd...
-2026/11/29 07:03:06 wazuh-integratord: INFO: Remote integrations not configured. Clean exit.
-Started wazuh-integratord...
-Started wazuh-agentlessd...
-Started wazuh-authd...
-Started wazuh-db...
-Started wazuh-execd...
-Started wazuh-analysisd...
-Started wazuh-syscheckd...
-Started wazuh-remoted...
-Started wazuh-logcollector...
-Started wazuh-monitord...
-2026/11/29 07:03:09 wazuh-modulesd:router: INFO: Loaded router module.
-2026/11/29 07:03:09 wazuh-modulesd:content_manager: INFO: Loaded content_manager module.
-2026/11/29 07:03:09 wazuh-modulesd:inventory-harvester: INFO: Loaded Inventory harvester module.
-Started wazuh-modulesd...
-Completed.
-==> Waiting for Wazuh analysis engine
-Wazuh analysis engine is ready
+
 ==> Preparing EventChannel-compatible Logtest
 [PASS] Suite Manager prepared
 
@@ -345,25 +353,8 @@ DETECTION TEST SUITE SUMMARY
 ------------------------------------------------------------
 Total: 2 | Passed: 2 | Failed: 0
 ============================================================
-
-```json
-{
-  "rule": "rules/windows/powershell.xml",
-  "logtest_compatibility": "windows_eventchannel_json",
-  "tests": [
-    {
-      "name": "Encoded PowerShell commands",
-      "event_file": "trigger.json",
-      "expected": "trigger"
-    },
-    {
-      "name": "Normal PowerShell execution",
-      "event_file": "no_trigger.json",
-      "expected": "no_trigger"
-    }
-  ]
-}
 ```
+
 
 Supported compatibility modes:
 
@@ -381,54 +372,26 @@ Each suite should include both positive and negative test cases whenever applica
 - **Positive test (`trigger`)**: the event is expected to match at least one rule defined in the candidate rule file.
 - **Negative test (`no_trigger`)**: the event must not match any rule defined in the candidate rule file.
 
-This helps detect both missed detections and unintended matches.
-
 ## Current detection coverage
 
 ### Windows
 
-| Detection | Technique | Expected behavior |
+| Detection | Technique |
 |---|---|---|
-| PowerShell encoded command | MITRE ATT&CK T1059.001 | Trigger |
-| Normal PowerShell execution | — | No trigger |
+| PowerShell encoded command | MITRE ATT&CK T1059.001 |
 
-The initial PowerShell detection identifies process creation events containing `EncodedCommand` in the command line.
 
-Custom rule ID: `100100`
-
-MITRE ATT&CK: [T1059.001 – PowerShell](https://attack.mitre.org/techniques/T1059/001/)
-
-Additional Windows, Linux, and network detections can be added as the test library grows.
+Additional Windows, Linux, and network detections will be added as the test library grows.
 
 ## Technology stack
 
-- **SIEM:** Wazuh 4.14.9
+- **SIEM:** Wazuh
 - **Detection logic:** Wazuh XML rules and decoders
 - **Integration testing:** Wazuh Logtest
 - **Test environments:** Docker and Docker Compose
 - **Automation:** Python and Bash
 - **CI/CD:** GitHub Actions
 - **Detection framework:** MITRE ATT&CK
-
-## Design considerations
-
-### Isolated test environments
-
-Integration tests do not run against the production Wazuh Manager. Each suite uses a disposable environment, preventing test configuration and candidate rules from affecting production.
-
-### Reproducibility
-
-Test fixtures and expected outcomes are version-controlled alongside detection rules. This makes detection behavior easier to review, reproduce, and regression-test.
-
-### Independent test suites
-
-Each manifest represents an independent test suite. This allows detections to be developed and tested incrementally without requiring a single shared test environment.
-
-### Current testing limitations
-
-The current framework executes each fixture through a separate `wazuh-logtest` invocation. It is designed primarily for independent event-based detections.
-
-Stateful or correlation-based detections requiring multiple events in a shared analysis context will need additional testing mechanisms.
 
 ## Roadmap
 
@@ -442,5 +405,3 @@ Stateful or correlation-based detections requiring multiple events in a shared a
 - [ ] Implement controlled promotion of validated detections to production.
 
 ---
-
-**Disclaimer:** This repository contains detection engineering content and automated testing infrastructure. Production deployment is managed separately from the public detection development repository.
