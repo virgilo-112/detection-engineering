@@ -41,6 +41,8 @@ The workflow verifies :
 }
 ```
 
+> trigger.json, no_trigger.json and test.json must be in the same directory. Ideally in tests/{windows, linux, network...}/DETECTION_NAME/
+
 5. Run the tests using one of the following methods:
 
 Push changes to automatically start the workflow with github actions.
