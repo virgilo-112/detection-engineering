@@ -1,23 +1,27 @@
 # Description
 
-This is a custom CI workflow to automatically test Wazuh threat detection quality before deploying to a SIEM production.
+This is a custom CI workflow to automatically test Wazuh threat detection quality before deploying to a SIEM production. It is designed to serve as a version-controlled source of truth for detection rules.
 
-The workflow deploy a fresh Wazuh image from docker, test the detection and give the positive or negative outcome, cleanup the image.
+The workflow:
+- Starts a fresh Wazuh Manager instance using Docker.
+- Loads the detection rules and executes the detection tests.
+- Reports whether each detection behaves as expected.
+- Cleans up the temporary environment after testing.
 
 The workflow verifies :
 - statically : 
-	- Rule ID duplication
-	- XML syntax
+	- No rule ID duplication
+	- Good XML syntax
 - on the wazuh image with wazuh-logtest :
-	- Triggers on malicious activity set of logs
-	- No trigger on regular activity set of logs
+	- Alerts are triggered by malicious activity test events.
+	- Alerts are not triggered by normal activity test events.
 
 # Use
 
-1. Write your detections in a XML file.
-2. Put malicious activity set of logs in a trigger.json file
-3. Put regular activity set of logs in a no_trigger.json file
-4. Write your manifest in a json file as follows:
+1. Write your detections in a XML file under rules/.
+2. Add events representing malicious activity to a trigger.json file.
+3. Add events representing normal activity (potential false positives) to a no_trigger.json file.
+4. Create a JSON manifest describing your test as follows:
 
 ```
 { 
@@ -37,7 +41,8 @@ The workflow verifies :
 }
 ```
 
-5. 
+5. Run the tests using one of the following methods:
+
 Push changes to automatically start the workflow with github actions.
 
 OR input the manifest and run "Manual Detection Test" from github Actions.
