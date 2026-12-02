@@ -30,7 +30,8 @@ The workflow verifies :
 	"tests": [ 
 		{ 
 		"name": "Malicious activity execution", 
-		"event_file": "trigger.json", "expected": "trigger" 
+		"event_file": "trigger.json",
+		"expected": "trigger" 
 		}, 
 		{ 
 		"name": "Normal activity execution", 
